@@ -127,7 +127,6 @@ Suggested presenting split: Atharva the web app + live demo, Om architecture + i
 - [ ] Send each teammate the `.env` values privately, never through git
 - [ ] Check Vidhya and Atharva can see billing / costs (Billing Account Viewer)
 - [ ] Commit the VIP-scaffold removal and open a PR
-- [ ] Create `notes/CLAUDE.md` + `notes/LEARNING.md` (`/new-project`)
 
 ## Progress log
 - 2026-11-26: Analysed repo + GCP state. Phase 0/1 deployed; everything else is a skeleton.
