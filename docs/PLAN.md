@@ -65,15 +65,15 @@ Files: `functions/processor/images.py`, `functions/processor/main.py`
 
 Files: `app/main.py`, `app/templates/index.html`, `infra/03_cloud_run.sh`
 
-- [ ] `POST /images`: validate type (JPEG/PNG/WebP) and size (≤10 MB), create the Firestore doc first, return a signed PUT URL. Tests with fakes
+- [x] `POST /images`: validate type (JPEG/PNG/WebP) and size (≤10 MB), create the Firestore doc first, return a signed PUT URL. Tests with fakes
 - [ ] Prove signed URLs work on Cloud Run (no key file: sign through `web-sa` with `service_account_email` + `access_token`). Do this early; it is the riskiest step
-- [ ] `GET /images/{id}`: status + signed download URLs when `COMPLETED`
-- [ ] `index.html`: pick file → POST → PUT → poll status → show thumbnails, sizes and compression ratio; error states (bad type, too big, `FAILED`)
+- [x] `GET /images/{id}`: status + signed download URLs when `COMPLETED`
+- [x] `index.html`: pick file → POST → PUT → poll status → show thumbnails, sizes and compression ratio; error states (bad type, too big, `FAILED`)
 - [ ] CORS on the uploads bucket so browser PUTs work
 - [ ] `infra/03_cloud_run.sh`: build + deploy as `web-sa`, min instances 0, max-instances cap
 - [ ] Cost model: Functions, Run, Storage, Pub/Sub, Firestore per 1,000 images, from GCP pricing + the real billing report
 - [ ] Demo script (what to click, in what order), README (diagram, screenshots, results), web app slides, and assemble the full deck from everyone's slides
-- [ ] Nice to have: gallery of recent uploads, progress indicator
+- [x] Nice to have: gallery of recent uploads, progress indicator
 
 ## Vidhya: deployment, reliability, monitoring + load test
 
@@ -132,3 +132,4 @@ Suggested presenting split: Atharva the web app + live demo, Om architecture + i
 - 2026-11-26: Analysed repo + GCP state. Phase 0/1 deployed; everything else is a skeleton.
 - 2026-11-26: Cloud-only project. Plan split by person, with the work balanced across all three.
 - 2026-11-26: Om takes the image logic; Vidhya takes deploy, dead-letter and reliability checks, monitoring and load test.
+- 2026-11-26: Atharva (`atharva/web`): POST/GET/list endpoints with keyless signing, UI with progress + gallery, 19 new tests. `03_cloud_run.sh` (deploy + CORS), cost-model draft and demo script written; still to run and verify on GCP.

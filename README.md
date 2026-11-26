@@ -48,6 +48,23 @@ infra/01_storage_messaging.sh          # buckets, Pub/Sub, notification, Firesto
 infra/99_smoke_test.sh path/to/photo.jpg   # upload → Pub/Sub message (screenshot for slides)
 ```
 
+## Phase 3: web app (Cloud Run)
+
+```bash
+infra/03_cloud_run.sh                  # build + deploy as web-sa (min 0, max 3 instances), set bucket CORS
+```
+
+The script prints the public URL. The page uploads a photo straight to Cloud Storage with a signed URL, polls for the status, then shows the thumbnails, output sizes and compression ratio, plus a gallery of recent uploads.
+
+| Endpoint | Does |
+|---|---|
+| `POST /images` `{filename, contentType, size}` | Checks the type (JPEG/PNG/WebP) and size (≤ 10 MB), creates `images/{id}` with status `UPLOADED`, returns `{imageId, uploadUrl, uploadHeaders}` |
+| `GET /images/{id}` | `{status, outputs: {variant: {url, bytes, width, height}}, compressionRatio, processingMs, error}`. Signed download URLs once `COMPLETED` |
+| `GET /images?limit=12` | Recent uploads, newest first, with a signed `thumb.webp` URL |
+| `GET /healthz` | Liveness |
+
+Signed URLs need no key file. On Cloud Run the app signs through the IAM signBlob API as `web-sa`, using its own access token.
+
 All scripts are safe to re-run. `infra/teardown.sh` removes the Phase 1 resources. The cleanest full cleanup is `gcloud projects delete <PROJECT_ID>`.
 
 ## Local development
@@ -59,6 +76,20 @@ pytest
 
 cd app && uvicorn main:app --reload    # http://localhost:8000
 ```
+
+To use the real buckets locally: run `gcloud auth application-default login`, then start the app with `PROJECT_ID=<id> SIGNER_SERVICE_ACCOUNT=web-sa@<id>.iam.gserviceaccount.com`. User credentials cannot sign URLs, so the app signs as `web-sa`. This needs `roles/iam.serviceAccountTokenCreator` on `web-sa` for your user.
+
+## Results (fill in after the load test)
+
+| Metric | 10 concurrent | 50 concurrent | 100 concurrent |
+|---|---|---|---|
+| Avg latency (upload → COMPLETED) | | | |
+| p95 latency | | | |
+| Avg size reduction | | | |
+| Failure rate | | | |
+| Max function instances | | | |
+
+Cost per 1,000 images: see [docs/COST_MODEL.md](docs/COST_MODEL.md). Screenshots: TODO (web app, Firestore doc, dashboard).
 
 ## Cost guardrails
 
