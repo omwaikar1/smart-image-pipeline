@@ -29,9 +29,8 @@ User ──► Cloud Run (web app + REST API)
 infra/                  gcloud setup scripts (Phase 0/1); Terraform later
 functions/processor/    Cloud Function (Phase 2)
 app/                    Cloud Run web app: FastAPI + Dockerfile (Phase 3)
-vip/                    image algorithms from the VIP course
 tests/                  unit tests (pytest)
-notebooks/, data/       VIP experiments and sample images (data/ is gitignored)
+data/                   local test photos for load tests (gitignored)
 ```
 
 ## Phase 0/1 setup
