@@ -61,7 +61,7 @@ The script prints the public URL. The page uploads a photo straight to Cloud Sto
 | `POST /images` `{filename, contentType, size}` | Checks the type (JPEG/PNG/WebP) and size (≤ 10 MB), creates `images/{id}` with status `UPLOADED`, returns `{imageId, uploadUrl, uploadHeaders}` |
 | `GET /images/{id}` | `{status, outputs: {variant: {url, bytes, width, height}}, compressionRatio, processingMs, error}`. Signed download URLs once `COMPLETED` |
 | `GET /images?limit=12` | Recent uploads, newest first, with a signed `thumb.webp` URL |
-| `GET /healthz` | Liveness |
+| `GET /health` | Liveness (`/healthz` works locally, but Cloud Run reserves it) |
 
 Signed URLs need no key file. On Cloud Run the app signs through the IAM signBlob API as `web-sa`, using its own access token.
 

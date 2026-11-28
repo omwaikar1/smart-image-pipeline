@@ -122,6 +122,8 @@ class CreateImageRequest(BaseModel):
     size: int
 
 
+# Cloud Run's frontend reserves /healthz (Google 404), so /health is the one to use there.
+@app.get("/health")
 @app.get("/healthz")
 def healthz() -> dict:
     return {"status": "ok"}

@@ -115,8 +115,9 @@ def create(**overrides):
 
 # ---------------------------------------------------------------- basics
 
-def test_healthz():
-    response = client.get("/healthz")
+@pytest.mark.parametrize("path", ["/health", "/healthz"])
+def test_health(path):
+    response = client.get(path)
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
 

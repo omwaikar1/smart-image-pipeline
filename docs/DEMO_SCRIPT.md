@@ -3,7 +3,7 @@
 Target length: about 10 minutes plus Q&A. The backup video (recorded Mon) follows the same order.
 
 ## Before you start (T-10 min)
-- [ ] Open the Cloud Run URL and load `/healthz` to wake the instance from zero, then reload `/`
+- [ ] Open the Cloud Run URL and load `/health` to wake the instance from zero, then reload `/`
 - [ ] Open these tabs in order: web app · Firestore `images` collection · Cloud Logging (query below) · Monitoring dashboard · Pub/Sub `image-uploads-dlq-sub`
 - [ ] Put the demo files on the desktop: `good.jpg` (a phone photo with EXIF rotation and GPS), `big.png` (over 10 MB), `notes.pdf`, `corrupt.jpg` (a text file renamed to .jpg)
 - [ ] Have the backup video ready to play if the network fails

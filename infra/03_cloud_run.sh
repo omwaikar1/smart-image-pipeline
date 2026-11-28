@@ -46,10 +46,10 @@ EOF
 gcloud storage buckets update "gs://$UPLOAD_BUCKET" --cors-file="$CORS_FILE"
 
 log "Health check"
-if curl -fsS "$URL/healthz"; then
+if curl -fsS "$URL/health"; then
   echo
 else
-  echo "    /healthz did not answer yet. Check: gcloud run services logs read $SERVICE --region=$REGION" >&2
+  echo "    /health did not answer yet. Check: gcloud run services logs read $SERVICE --region=$REGION" >&2
 fi
 
 log "Phase 3 done. Web app: $URL"
