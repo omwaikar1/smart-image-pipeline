@@ -12,6 +12,11 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 SIZES = {"thumb": 150, "medium": 800, "large": 1600}  # longest side, in pixels
 QUALITY = 75
 
+# Safety limits: the bucket accepts any file, so the decoder must not trust the input.
+ALLOWED_FORMATS = ("JPEG", "PNG", "WEBP")
+MAX_BYTES = 10 * 1024 * 1024  # same 10 MB cap the web app enforces
+MAX_PIXELS = 50_000_000  # ~50 MP; an RGB decode of this is ~150 MB, fits in a 512 MB function
+
 
 def fit_within(width: int, height: int, max_side: int) -> tuple[int, int]:
     """Return the (width, height) an image should be resized to.
@@ -28,8 +33,14 @@ def fit_within(width: int, height: int, max_side: int) -> tuple[int, int]:
 
 def _load(data: bytes) -> Image.Image:
     """Decode bytes into an upright RGB image, or raise ValueError."""
+    if len(data) > MAX_BYTES:
+        raise ValueError(f"image too large: {len(data)} bytes (max {MAX_BYTES})")
     try:
-        img = Image.open(io.BytesIO(data))
+        # formats= makes Pillow refuse every decoder except these (no GIF, TIFF, PSD, ...)
+        img = Image.open(io.BytesIO(data), formats=ALLOWED_FORMATS)
+        # The header gives the size without decoding any pixels, so check before load().
+        if img.width * img.height > MAX_PIXELS:
+            raise ValueError(f"image too large: {img.width}x{img.height} pixels")
         img.load()  # forces a full decode, so truncated files fail here, not later
     except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError) as e:
         raise ValueError(f"not a valid image: {e}") from e

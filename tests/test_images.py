@@ -122,3 +122,26 @@ def test_truncated_image_raises_value_error():
     good = make_image_bytes()
     with pytest.raises(ValueError):
         images.make_variants(good[: len(good) // 2])
+
+
+# --- safety limits -------------------------------------------------------------------
+
+
+def test_disallowed_format_is_rejected():
+    with pytest.raises(ValueError):
+        images.make_variants(make_image_bytes(size=(50, 50), fmt="GIF", mode="P"))
+
+
+def test_too_many_pixels_is_rejected_before_decoding():
+    # A 1-bit 9000x9000 PNG is only a few KB, but would decode to 81 million pixels.
+    huge = io.BytesIO()
+    Image.new("1", (9000, 9000)).save(huge, format="PNG")
+    assert len(huge.getvalue()) < images.MAX_BYTES
+    with pytest.raises(ValueError, match="too large"):
+        images.make_variants(huge.getvalue())
+
+
+def test_oversized_file_is_rejected(monkeypatch):
+    monkeypatch.setattr(images, "MAX_BYTES", 100)
+    with pytest.raises(ValueError, match="too large"):
+        images.make_variants(make_image_bytes())

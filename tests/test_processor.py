@@ -161,3 +161,17 @@ def test_direct_upload_without_doc_still_works(cloud):
     processor.process_image(event())
     assert db.docs["abc"]["status"] == "COMPLETED"
     assert "createdAt" in db.docs["abc"]
+
+
+def test_oversized_original_is_rejected_before_download(cloud, monkeypatch):
+    db, gcs = cloud
+    monkeypatch.setattr(processor.images, "MAX_BYTES", 100)
+
+    def no_download(self):
+        raise AssertionError("must not download an oversized file")
+
+    monkeypatch.setattr("fakes.FakeBlob.download_as_bytes", no_download)
+    with pytest.raises(ValueError, match="too large"):
+        processor.process_image(event())
+    assert db.docs["abc"]["status"] == "FAILED"
+    assert "too large" in db.docs["abc"]["error"]

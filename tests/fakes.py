@@ -37,6 +37,11 @@ class FakeBlob:
     def __init__(self, files, bucket_name, name):
         self._files, self._key = files, (bucket_name, name)
 
+    def reload(self):
+        if self._key not in self._files:
+            raise FileNotFoundError(f"gs://{self._key[0]}/{self._key[1]}")
+        self.size = len(self._files[self._key])
+
     def download_as_bytes(self):
         if self._key not in self._files:
             raise FileNotFoundError(f"gs://{self._key[0]}/{self._key[1]}")
