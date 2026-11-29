@@ -5,14 +5,266 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Smart Image Pipeline</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 3rem auto; padding: 0 1rem; }
+    :root { --fg: #1d1d1f; --muted: #6e6e73; --line: #d2d2d7; --bg: #fff; --card: #f5f5f7;
+            --accent: #0071e3; --ok: #1a7f37; --bad: #c62828; }
+    @media (prefers-color-scheme: dark) {
+      :root { --fg: #f5f5f7; --muted: #a1a1a6; --line: #3a3a3c; --bg: #111; --card: #1c1c1e;
+              --accent: #2997ff; --ok: #3fb950; --bad: #ff6b6b; }
+    }
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, sans-serif; color: var(--fg); background: var(--bg);
+           max-width: 880px; margin: 2.5rem auto; padding: 0 1rem; line-height: 1.5; }
+    h1 { margin-bottom: .25rem; }
+    h2 { margin-top: 2.5rem; font-size: 1.15rem; }
+    .muted { color: var(--muted); }
+    .drop { border: 2px dashed var(--line); border-radius: 12px; padding: 2rem; text-align: center;
+            background: var(--card); cursor: pointer; transition: border-color .15s; }
+    .drop.over, .drop:hover { border-color: var(--accent); }
+    .drop input { display: none; }
+    button { font: inherit; padding: .5rem 1.1rem; border-radius: 8px; border: 0; background: var(--accent);
+             color: #fff; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    .steps { display: flex; gap: .5rem; list-style: none; padding: 0; margin: 1.25rem 0 .5rem; flex-wrap: wrap; }
+    .steps li { flex: 1; min-width: 120px; padding: .5rem .75rem; border-radius: 8px; background: var(--card);
+                color: var(--muted); font-size: .9rem; border: 1px solid transparent; }
+    .steps li.active { color: var(--fg); border-color: var(--accent); }
+    .steps li.done { color: var(--ok); }
+    .steps li.failed { color: var(--bad); border-color: var(--bad); }
+    progress { width: 100%; height: 6px; }
+    .error { color: var(--bad); font-weight: 500; }
+    .stats { display: flex; gap: 1rem; flex-wrap: wrap; margin: 1rem 0; }
+    .stat { background: var(--card); border-radius: 10px; padding: .75rem 1rem; min-width: 150px; }
+    .stat b { display: block; font-size: 1.4rem; }
+    table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+    th, td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid var(--line); }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .preview { display: flex; gap: 1rem; align-items: flex-end; flex-wrap: wrap; margin: 1rem 0; }
+    .preview img { max-width: 100%; border-radius: 8px; border: 1px solid var(--line); }
+    .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: .75rem; }
+    .gallery figure { margin: 0; background: var(--card); border-radius: 10px; overflow: hidden; font-size: .8rem; }
+    .gallery img, .gallery .ph { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+    .gallery .ph { display: grid; place-items: center; color: var(--muted); }
+    .gallery figcaption { padding: .35rem .5rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    [hidden] { display: none !important; }
   </style>
 </head>
 <body>
   <h1>Smart Image Pipeline</h1>
-  <p>Upload a product photo and get web-ready images back.</p>
-  <!-- TODO(Phase 3): file input -> POST /images -> PUT to signed URL -> poll GET /images/{id} -->
-  <input type="file" accept="image/jpeg,image/png,image/webp" disabled>
-  <p><em>Uploads are enabled in Phase 3.</em></p>
+  <p class="muted">Upload a product photo. The pipeline auto-rotates it, removes EXIF/GPS data and returns
+    web-ready WebP + JPEG versions at 150, 800 and 1600 px.</p>
+
+  <label class="drop" id="drop">
+    <input type="file" id="file" accept="{{ content_types | join(',') }}">
+    <strong>Choose a photo</strong> or drop it here<br>
+    <span class="muted">JPEG, PNG or WebP, up to {{ (max_bytes / 1048576) | round | int }} MB</span>
+  </label>
+
+  <section id="status" hidden>
+    <ol class="steps">
+      <li id="step-request">1. Request upload</li>
+      <li id="step-upload">2. Upload</li>
+      <li id="step-process">3. Process</li>
+      <li id="step-done">4. Done</li>
+    </ol>
+    <progress id="bar" max="100" value="0"></progress>
+    <p id="message" class="muted"></p>
+  </section>
+
+  <section id="result" hidden>
+    <div class="stats">
+      <div class="stat"><span class="muted">Original</span><b id="stat-original">–</b></div>
+      <div class="stat"><span class="muted">All WebP outputs</span><b id="stat-webp">–</b></div>
+      <div class="stat"><span class="muted">Compression ratio</span><b id="stat-ratio">–</b></div>
+      <div class="stat"><span class="muted">Processing time</span><b id="stat-ms">–</b></div>
+    </div>
+    <div class="preview" id="preview"></div>
+    <table>
+      <thead><tr><th>Variant</th><th class="num">Size</th><th class="num">Dimensions</th><th></th></tr></thead>
+      <tbody id="variants"></tbody>
+    </table>
+  </section>
+
+  <h2>Recent uploads</h2>
+  <div class="gallery" id="gallery"><p class="muted">Loading…</p></div>
+
+<script>
+const MAX_BYTES = {{ max_bytes }};
+const TYPES = {{ content_types | tojson }};
+const POLL_MS = 1500, POLL_LIMIT_MS = 90000;
+
+const $ = (id) => document.getElementById(id);
+const steps = ["request", "upload", "process", "done"];
+
+function fmtBytes(n) {
+  if (n == null) return "–";
+  if (n < 1024) return n + " B";
+  if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
+  return (n / 1048576).toFixed(2) + " MB";
+}
+
+function setStep(name, state = "active") {
+  const idx = steps.indexOf(name);
+  steps.forEach((s, i) => {
+    const li = $("step-" + s);
+    li.className = i < idx ? "done" : i === idx ? state : "";
+  });
+}
+
+function say(text, isError = false) {
+  $("message").textContent = text;
+  $("message").className = isError ? "error" : "muted";
+}
+
+function fail(step, text) {
+  setStep(step, "failed");
+  say(text, true);
+  $("file").disabled = false;
+}
+
+async function apiError(res) {
+  try { return (await res.json()).detail || res.statusText; } catch { return res.statusText; }
+}
+
+// PUT with XHR so we get upload progress events
+function putFile(url, headers, file) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    Object.entries(headers).forEach(([k, v]) => xhr.setRequestHeader(k, v));
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) $("bar").value = 10 + 60 * e.loaded / e.total; };
+    xhr.onload = () => xhr.status < 300 ? resolve() : reject(new Error(`Storage returned ${xhr.status}`));
+    xhr.onerror = () => reject(new Error("Upload blocked (check bucket CORS)"));
+    xhr.send(file);
+  });
+}
+
+async function poll(imageId) {
+  const started = Date.now();
+  while (Date.now() - started < POLL_LIMIT_MS) {
+    const res = await fetch(`/images/${imageId}`);
+    if (!res.ok) throw new Error(await apiError(res));
+    const doc = await res.json();
+    if (doc.status === "COMPLETED" || doc.status === "FAILED") return doc;
+    say(doc.status === "PROCESSING" ? "Resizing and compressing…" : "Waiting for the processor to pick it up…");
+    $("bar").value = Math.min(95, $("bar").value + 3);
+    await new Promise((r) => setTimeout(r, POLL_MS));
+  }
+  throw new Error("Timed out waiting for processing. It may still finish; check Recent uploads.");
+}
+
+function showResult(doc) {
+  const variants = Object.entries(doc.outputs);
+  const webpTotal = variants.filter(([k]) => k.endsWith(".webp")).reduce((t, [, v]) => t + (v.bytes || 0), 0);
+  $("stat-original").textContent = fmtBytes(doc.originalBytes);
+  $("stat-webp").textContent = webpTotal ? fmtBytes(webpTotal) : "–";
+  $("stat-ratio").textContent = doc.compressionRatio != null ? doc.compressionRatio.toFixed(1) + "×" : "–";
+  $("stat-ms").textContent = doc.processingMs != null ? Math.round(doc.processingMs) + " ms" : "–";
+
+  $("preview").innerHTML = "";
+  for (const name of ["thumb.webp", "medium.webp"]) {
+    if (!doc.outputs[name]) continue;
+    const img = document.createElement("img");
+    img.src = doc.outputs[name].url;
+    img.alt = name;
+    img.style.maxWidth = name.startsWith("thumb") ? "150px" : "480px";
+    $("preview").appendChild(img);
+  }
+
+  const tbody = $("variants");
+  tbody.innerHTML = "";
+  for (const [name, v] of variants) {
+    const tr = document.createElement("tr");
+    const dims = v.width && v.height ? `${v.width} × ${v.height}` : "–";
+    tr.innerHTML = `<td></td><td class="num">${fmtBytes(v.bytes)}</td><td class="num">${dims}</td>` +
+                   `<td><a target="_blank" rel="noopener">Open</a></td>`;
+    tr.cells[0].textContent = name;
+    tr.querySelector("a").href = v.url;
+    tbody.appendChild(tr);
+  }
+  $("result").hidden = false;
+}
+
+async function handle(file) {
+  $("status").hidden = false;
+  $("result").hidden = true;
+  $("bar").value = 0;
+  setStep("request");
+
+  if (!TYPES.includes(file.type)) return fail("request", `"${file.name}" is not a JPEG, PNG or WebP image.`);
+  if (file.size > MAX_BYTES) return fail("request", `"${file.name}" is ${fmtBytes(file.size)}. The limit is 10 MB.`);
+
+  $("file").disabled = true;
+  say("Requesting an upload URL…");
+  let created;
+  try {
+    const res = await fetch("/images", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filename: file.name, contentType: file.type, size: file.size }),
+    });
+    if (!res.ok) return fail("request", await apiError(res));
+    created = await res.json();
+  } catch (e) { return fail("request", e.message); }
+
+  setStep("upload");
+  $("bar").value = 10;
+  say(`Uploading ${fmtBytes(file.size)} straight to Cloud Storage…`);
+  try { await putFile(created.uploadUrl, created.uploadHeaders, file); }
+  catch (e) { return fail("upload", e.message); }
+
+  setStep("process");
+  $("bar").value = 70;
+  let doc;
+  try { doc = await poll(created.imageId); }
+  catch (e) { return fail("process", e.message); }
+
+  if (doc.status === "FAILED") return fail("process", `Processing failed: ${doc.error || "unknown error"}`);
+  setStep("done", "done");
+  $("step-done").className = "done";
+  $("bar").value = 100;
+  say(`Done. Image ID ${doc.imageId}`);
+  showResult(doc);
+  $("file").disabled = false;
+  loadGallery();
+}
+
+async function loadGallery() {
+  const box = $("gallery");
+  try {
+    const res = await fetch("/images?limit=12");
+    if (!res.ok) throw new Error(await apiError(res));
+    const { images } = await res.json();
+    box.innerHTML = images.length ? "" : '<p class="muted">No uploads yet.</p>';
+    for (const im of images) {
+      const fig = document.createElement("figure");
+      const thumb = im.outputs["thumb.webp"];
+      fig.innerHTML = thumb ? `<img alt="" loading="lazy">` : `<div class="ph"></div>`;
+      if (thumb) fig.querySelector("img").src = thumb.url;
+      else fig.querySelector(".ph").textContent = im.status || "?";
+      const cap = document.createElement("figcaption");
+      cap.textContent = (im.originalName || im.imageId) +
+        (im.compressionRatio ? ` · ${im.compressionRatio.toFixed(1)}×` : "");
+      fig.appendChild(cap);
+      box.appendChild(fig);
+    }
+  } catch (e) {
+    box.innerHTML = "";
+    const p = document.createElement("p");
+    p.className = "muted";
+    p.textContent = "Could not load recent uploads: " + e.message;
+    box.appendChild(p);
+  }
+}
+
+$("file").addEventListener("change", (e) => { if (e.target.files[0]) handle(e.target.files[0]); e.target.value = ""; });
+const drop = $("drop");
+drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", (e) => {
+  e.preventDefault(); drop.classList.remove("over");
+  if (e.dataTransfer.files[0] && !$("file").disabled) handle(e.dataTransfer.files[0]);
+});
+loadGallery();
+</script>
 </body>
 </html>
