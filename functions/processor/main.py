@@ -10,10 +10,33 @@ Conventions shared with the web app:
     Firestore: images/{imageId}
 """
 import json
+import time
 
 import functions_framework
+from google.cloud import firestore, storage
+
+import images  # pure image logic (functions/processor/images.py)
+import store  # Firestore status helpers (functions/processor/store.py)
 
 UPLOAD_PREFIX = "raw/"
+CONTENT_TYPES = {"webp": "image/webp", "jpg": "image/jpeg"}
+
+_clients = None
+
+
+def get_clients():
+    """Create the Firestore and Storage clients once per instance, not once per message."""
+    global _clients
+    if _clients is None:
+        _clients = (firestore.Client(), storage.Client())
+    return _clients
+
+
+def processed_bucket_name(uploads_bucket: str) -> str:
+    """'<project>-uploads' -> '<project>-processed' (naming set in infra/config.sh)."""
+    if uploads_bucket.endswith("-uploads"):
+        return uploads_bucket[: -len("-uploads")] + "-processed"
+    raise ValueError(f"unexpected uploads bucket name: {uploads_bucket}")
 
 
 def log(severity: str, message: str, **fields) -> None:
@@ -30,6 +53,15 @@ def parse_image_id(object_name: str) -> str | None:
         return None
     image_id = filename.rsplit(".", 1)[0]
     return image_id or None
+
+
+def output_object_name(image_id: str, variant: str) -> str:
+    """('abc123', 'thumb.webp') -> 'abc123/thumb.webp'.
+
+    The name depends only on the image id, never on time or randomness, so re-running the
+    same image overwrites the same six files instead of piling up duplicates.
+    """
+    return f"{image_id}/{variant}"
 
 
 @functions_framework.cloud_event
@@ -50,11 +82,45 @@ def process_image(cloud_event) -> None:
 
     log("INFO", "upload received", imageId=image_id, bucket=bucket, objectId=object_name)
 
-    # TODO(Phase 2):
-    #   1. Idempotency: read images/{imageId}; return if status == COMPLETED.
-    #   2. Set status PROCESSING.
-    #   3. Download original; validate type/size; auto-rotate (ImageOps.exif_transpose).
-    #   4. Make thumb (150px), medium (800px), large (1600px) as WebP + JPEG (q~75); EXIF dropped.
-    #   5. Upload to the processed bucket at {imageId}/{variant}.{ext}.
-    #   6. Set status COMPLETED with outputs, compressionRatio, processingMs.
-    #   On error: set status FAILED + error, log ERROR, then re-raise so Pub/Sub retries.
+    db, gcs = get_clients()
+
+    # 1. Idempotency: a duplicate message for a finished photo does nothing.
+    if store.is_completed(db, image_id):
+        log("INFO", "already completed, skipping", imageId=image_id)
+        return
+
+    started = time.monotonic()
+    try:
+        # 2. Mark the photo as being worked on.
+        store.mark_processing(db, image_id)
+
+        # 3. Download the original and make the six copies.
+        original = gcs.bucket(bucket).blob(object_name).download_as_bytes()
+        variants = images.make_variants(original)
+
+        # 4. Save the copies; names depend only on imageId, so a rerun overwrites safely.
+        out_bucket = gcs.bucket(processed_bucket_name(bucket))
+        for variant, result in variants.items():
+            ext = variant.rsplit(".", 1)[1]
+            out_bucket.blob(output_object_name(image_id, variant)).upload_from_string(
+                result["bytes"], content_type=CONTENT_TYPES[ext]
+            )
+
+        # 5. Mark completed and log the numbers the dashboards read.
+        processing_ms = int((time.monotonic() - started) * 1000)
+        store.mark_completed(db, image_id, variants, len(original), processing_ms)
+        ratio = store.compression_ratio(len(original), store.summarize_outputs(variants))
+        log(
+            "INFO",
+            "processing complete",
+            imageId=image_id,
+            processingMs=processing_ms,
+            compressionRatio=ratio,
+        )
+    except Exception as e:
+        log("ERROR", "processing failed", imageId=image_id, error=str(e))
+        try:
+            store.mark_failed(db, image_id, str(e))
+        except Exception as inner:  # never let a status-write error hide the real one
+            log("ERROR", "could not record failure", imageId=image_id, error=str(inner))
+        raise  # re-raise so Pub/Sub redelivers; after max attempts it goes to the DLQ
