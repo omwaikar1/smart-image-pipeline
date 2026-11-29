@@ -97,9 +97,19 @@ def process_image(cloud_event) -> None:
         # 3. Download the original and make the six copies.
         blob = gcs.bucket(bucket).blob(object_name)
         blob.reload()  # fetch metadata only (no download) so we can check the size first
-        if blob.size is not None and blob.size > images.MAX_BYTES:
+        if blob.size is None:
+            raise ValueError("could not determine the file size")
+        if blob.size == 0:
+            raise ValueError("not a valid image: file is empty")
+        if blob.size > images.MAX_BYTES:
             raise ValueError(f"image too large: {blob.size} bytes (max {images.MAX_BYTES})")
-        original = blob.download_as_bytes()
+        # Download exactly the version we just checked (a swapped file makes this fail), and
+        # never read more than MAX_BYTES + 1 bytes (`end` is inclusive).
+        original = blob.download_as_bytes(
+            if_generation_match=blob.generation, start=0, end=images.MAX_BYTES
+        )
+        if len(original) > images.MAX_BYTES:
+            raise ValueError(f"image too large (max {images.MAX_BYTES} bytes)")
         variants = images.make_variants(original)
 
         # 4. Save the copies; names depend only on imageId, so a rerun overwrites safely.

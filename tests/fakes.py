@@ -41,11 +41,17 @@ class FakeBlob:
         if self._key not in self._files:
             raise FileNotFoundError(f"gs://{self._key[0]}/{self._key[1]}")
         self.size = len(self._files[self._key])
+        self.generation = hash(self._files[self._key])  # changes whenever the content changes
 
-    def download_as_bytes(self):
+    def download_as_bytes(self, if_generation_match=None, start=None, end=None):
         if self._key not in self._files:
             raise FileNotFoundError(f"gs://{self._key[0]}/{self._key[1]}")
-        return self._files[self._key]
+        data = self._files[self._key]
+        if if_generation_match is not None and if_generation_match != hash(data):
+            raise RuntimeError("412 precondition failed: file changed since it was checked")
+        if start is not None or end is not None:  # like GCS, `end` is inclusive
+            data = data[start or 0 : None if end is None else end + 1]
+        return data
 
     def upload_from_string(self, data, content_type=None):
         self._files[self._key] = data

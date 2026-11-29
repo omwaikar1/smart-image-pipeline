@@ -175,3 +175,56 @@ def test_oversized_original_is_rejected_before_download(cloud, monkeypatch):
         processor.process_image(event())
     assert db.docs["abc"]["status"] == "FAILED"
     assert "too large" in db.docs["abc"]["error"]
+
+
+# --- download hardening ------------------------------------------------------------
+
+
+def test_unknown_size_is_a_failure(cloud, monkeypatch):
+    db, gcs = cloud
+
+    def reload_without_size(self):
+        self.size = None
+
+    monkeypatch.setattr("fakes.FakeBlob.reload", reload_without_size)
+    with pytest.raises(ValueError, match="file size"):
+        processor.process_image(event())
+    assert db.docs["abc"]["status"] == "FAILED"
+
+
+def test_empty_file_is_rejected(cloud):
+    db, gcs = cloud
+    gcs.files[(UPLOADS, "raw/abc.jpg")] = b""
+    with pytest.raises(ValueError, match="empty"):
+        processor.process_image(event())
+    assert db.docs["abc"]["status"] == "FAILED"
+
+
+def test_file_swapped_after_size_check_is_not_processed(cloud, monkeypatch):
+    db, gcs = cloud
+    original_reload = __import__("fakes").FakeBlob.reload
+
+    def reload_then_swap(self):
+        original_reload(self)  # size/generation of the small, valid file are recorded...
+        self._files[self._key] = b"x" * 5000  # ...then the uploader replaces it
+
+    monkeypatch.setattr("fakes.FakeBlob.reload", reload_then_swap)
+    with pytest.raises(RuntimeError, match="changed"):
+        processor.process_image(event())
+    assert db.docs["abc"]["status"] == "FAILED"
+    assert not [k for k in gcs.files if k[0] == PROCESSED]
+
+
+def test_download_is_capped_even_if_reported_size_lies(cloud, monkeypatch):
+    db, gcs = cloud
+    monkeypatch.setattr(processor.images, "MAX_BYTES", 100)
+    original_reload = __import__("fakes").FakeBlob.reload
+
+    def reload_with_small_size(self):
+        original_reload(self)
+        self.size = 10  # the metadata claims a tiny file; the content is much bigger
+
+    monkeypatch.setattr("fakes.FakeBlob.reload", reload_with_small_size)
+    with pytest.raises(ValueError, match="too large"):
+        processor.process_image(event())
+    assert db.docs["abc"]["status"] == "FAILED"
