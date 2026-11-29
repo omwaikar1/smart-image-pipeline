@@ -4,88 +4,211 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Smart Image Pipeline</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
-    :root { --fg: #1d1d1f; --muted: #6e6e73; --line: #d2d2d7; --bg: #fff; --card: #f5f5f7;
-            --accent: #0071e3; --ok: #1a7f37; --bad: #c62828; }
+    :root {
+      --ink: #17222e;        /* text */
+      --muted: #5b6672;      /* secondary text */
+      --canvas: #f2f4f1;     /* page */
+      --card: #ffffff;       /* panels */
+      --line: #d9dfd9;       /* borders */
+      --brand: #0f766e;      /* main actions, progress */
+      --brand-ink: #ffffff;
+      --brand-soft: #dff1ee; /* tinted backgrounds */
+      --gain: #f2b13c;       /* the "how much smaller" highlight */
+      --bad: #b42318;
+      --bad-soft: #fdeceb;
+      --radius: 16px;
+    }
     @media (prefers-color-scheme: dark) {
-      :root { --fg: #f5f5f7; --muted: #a1a1a6; --line: #3a3a3c; --bg: #111; --card: #1c1c1e;
-              --accent: #2997ff; --ok: #3fb950; --bad: #ff6b6b; }
+      :root {
+        --ink: #eef2f0; --muted: #a3afaa; --canvas: #0f1514; --card: #172120; --line: #2c3b39;
+        --brand: #2dd4bf; --brand-ink: #06201d; --brand-soft: #143532; --gain: #f2b13c;
+        --bad: #ff8a80; --bad-soft: #3a1a18;
+      }
     }
     * { box-sizing: border-box; }
-    body { font-family: system-ui, -apple-system, sans-serif; color: var(--fg); background: var(--bg);
-           max-width: 880px; margin: 2.5rem auto; padding: 0 1rem; line-height: 1.5; }
-    h1 { margin-bottom: .25rem; }
-    h2 { margin-top: 2.5rem; font-size: 1.15rem; }
+    body {
+      margin: 0; font-family: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
+      color: var(--ink); background: var(--canvas); line-height: 1.55; font-size: 1rem;
+    }
+    .wrap { max-width: 860px; margin: 0 auto; padding: 2rem 1rem 4rem; }
+    .brand { font-weight: 700; font-size: .95rem; color: var(--brand); display: flex; align-items: center; gap: .5rem; }
+    .brand svg { width: 22px; height: 22px; }
+    h1 { font-size: clamp(1.9rem, 5vw, 2.8rem); line-height: 1.12; letter-spacing: -.02em; font-weight: 800;
+         margin: 1.25rem 0 .75rem; max-width: 18ch; }
+    .lede { font-size: 1.1rem; color: var(--muted); max-width: 52ch; margin: 0 0 1.75rem; }
+    h2 { font-size: 1.25rem; margin: 3rem 0 1rem; letter-spacing: -.01em; }
     .muted { color: var(--muted); }
-    .drop { border: 2px dashed var(--line); border-radius: 12px; padding: 2rem; text-align: center;
-            background: var(--card); cursor: pointer; transition: border-color .15s; }
-    .drop.over, .drop:hover { border-color: var(--accent); }
-    .drop input { display: none; }
-    button { font: inherit; padding: .5rem 1.1rem; border-radius: 8px; border: 0; background: var(--accent);
-             color: #fff; cursor: pointer; }
-    button:disabled { opacity: .5; cursor: default; }
-    .steps { display: flex; gap: .5rem; list-style: none; padding: 0; margin: 1.25rem 0 .5rem; flex-wrap: wrap; }
-    .steps li { flex: 1; min-width: 120px; padding: .5rem .75rem; border-radius: 8px; background: var(--card);
-                color: var(--muted); font-size: .9rem; border: 1px solid transparent; }
-    .steps li.active { color: var(--fg); border-color: var(--accent); }
-    .steps li.done { color: var(--ok); }
-    .steps li.failed { color: var(--bad); border-color: var(--bad); }
-    progress { width: 100%; height: 6px; }
-    .error { color: var(--bad); font-weight: 500; }
-    .stats { display: flex; gap: 1rem; flex-wrap: wrap; margin: 1rem 0; }
-    .stat { background: var(--card); border-radius: 10px; padding: .75rem 1rem; min-width: 150px; }
-    .stat b { display: block; font-size: 1.4rem; }
-    table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+    .error { color: var(--bad); font-weight: 600; }
+    button, .btn {
+      font: inherit; font-weight: 600; padding: .7rem 1.3rem; border-radius: 999px; border: 2px solid var(--brand);
+      background: var(--brand); color: var(--brand-ink); cursor: pointer; text-decoration: none; display: inline-block;
+    }
+    .btn.ghost { background: transparent; color: var(--brand); }
+    :focus-visible { outline: 3px solid var(--gain); outline-offset: 3px; }
+
+    /* ---- Drop area: framed like a photo print, with corner marks ---- */
+    .drop {
+      position: relative; display: block; text-align: center; cursor: pointer;
+      background: var(--card); border: 2px dashed var(--line); border-radius: var(--radius);
+      padding: 3rem 1.5rem; transition: border-color .15s, background .15s;
+    }
+    .drop:hover, .drop.over, .drop:focus-within { border-color: var(--brand); background: var(--brand-soft); }
+    .drop.busy { opacity: .55; cursor: progress; pointer-events: none; }
+    .drop input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+    .drop .icon { width: 56px; height: 56px; color: var(--brand); margin: 0 auto .75rem; display: block; }
+    .drop .big { font-size: 1.25rem; font-weight: 700; display: block; margin-bottom: .35rem; }
+    .drop .pick { margin-top: 1.1rem; }
+    .drop .small { display: block; margin-top: .9rem; font-size: .9rem; color: var(--muted); }
+
+    /* ---- Progress ---- */
+    #status { margin-top: 1.5rem; background: var(--card); border: 1px solid var(--line);
+              border-radius: var(--radius); padding: 1.25rem 1.5rem; }
+    .steps { display: flex; list-style: none; padding: 0; margin: 0 0 1rem; gap: .5rem; }
+    .steps li { flex: 1; font-size: .9rem; font-weight: 600; color: var(--muted); display: flex; align-items: center;
+                gap: .5rem; }
+    .steps li::before { content: ""; width: 14px; height: 14px; flex: none; border-radius: 50%;
+                        border: 2px solid var(--line); background: var(--card); }
+    .steps li.active { color: var(--ink); }
+    .steps li.active::before { border-color: var(--brand); background: var(--brand-soft); }
+    .steps li.done { color: var(--brand); }
+    .steps li.done::before { border-color: var(--brand); background: var(--brand); }
+    .steps li.failed { color: var(--bad); }
+    .steps li.failed::before { border-color: var(--bad); background: var(--bad); }
+    progress { width: 100%; height: 8px; appearance: none; border: 0; border-radius: 99px; overflow: hidden;
+               background: var(--line); display: block; }
+    progress::-webkit-progress-bar { background: var(--line); }
+    progress::-webkit-progress-value { background: var(--brand); border-radius: 99px; transition: width .3s; }
+    progress::-moz-progress-bar { background: var(--brand); }
+    #message { margin: .9rem 0 0; font-weight: 500; }
+    #detail { margin: .25rem 0 0; font-size: .85rem; color: var(--muted); word-break: break-word; }
+
+    /* ---- Result: the memorable part is the before/after ---- */
+    .result { margin-top: 1.5rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+              padding: 1.5rem; }
+    .result-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 1.75rem; align-items: center; }
+    .result h2 { margin: 0 0 .5rem; font-size: 1.5rem; }
+    #preview img { width: 100%; max-height: 360px; object-fit: contain; border-radius: 12px; background: var(--canvas);
+                   border: 1px solid var(--line); display: block; }
+    .sizes { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; margin: .5rem 0 .75rem; }
+    .sizes .from { font-size: 1.2rem; color: var(--muted); text-decoration: line-through; }
+    .sizes .to { font-size: 2.4rem; font-weight: 800; letter-spacing: -.02em; }
+    .shrink { height: 12px; border-radius: 99px; background: var(--line); overflow: hidden; margin: .25rem 0 .6rem; }
+    .shrink span { display: block; height: 100%; background: var(--gain); border-radius: 99px; min-width: 4px; }
+    .saved { margin: 0; color: var(--muted); }
+    .saved b { color: var(--ink); }
+
+    .downloads { margin: 1.75rem 0 0; display: grid; gap: .6rem; }
+    .dl { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;
+          padding: .8rem 1rem; border: 1px solid var(--line); border-radius: 12px; }
+    .dl strong { display: block; }
+    .dl .for { font-size: .88rem; color: var(--muted); }
+    .dl .links { display: flex; gap: .5rem; flex-wrap: wrap; }
+    .dl a { padding: .4rem .95rem; font-size: .9rem; }
+    .note { font-size: .88rem; color: var(--muted); margin: .9rem 0 0; }
+
+    details { margin-top: 1.25rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+    summary { cursor: pointer; font-weight: 600; color: var(--muted); }
+    .stats { display: flex; gap: .75rem; flex-wrap: wrap; margin: 1rem 0; }
+    .stat { background: var(--canvas); border-radius: 12px; padding: .6rem .9rem; min-width: 130px; font-size: .85rem; }
+    .stat b { display: block; font-size: 1.15rem; color: var(--ink); }
+    table { width: 100%; border-collapse: collapse; font-size: .9rem; }
     th, td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid var(--line); }
     td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-    .preview { display: flex; gap: 1rem; align-items: flex-end; flex-wrap: wrap; margin: 1rem 0; }
-    .preview img { max-width: 100%; border-radius: 8px; border: 1px solid var(--line); }
-    .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: .75rem; }
-    .gallery figure { margin: 0; background: var(--card); border-radius: 10px; overflow: hidden; font-size: .8rem; }
+
+    /* ---- Recent photos ---- */
+    .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .9rem; }
+    .gallery figure { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+                      overflow: hidden; font-size: .85rem; }
     .gallery img, .gallery .ph { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
-    .gallery .ph { display: grid; place-items: center; color: var(--muted); }
-    .gallery figcaption { padding: .35rem .5rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .gallery .ph { display: grid; place-items: center; text-align: center; padding: .75rem; font-weight: 600;
+                   color: var(--muted); background: var(--canvas); }
+    .gallery .ph.bad { color: var(--bad); background: var(--bad-soft); }
+    .gallery figcaption { padding: .5rem .7rem .6rem; }
+    .gallery figcaption b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+    .gallery figcaption span { color: var(--muted); font-size: .8rem; }
+    .empty { grid-column: 1 / -1; padding: 2rem 1rem; text-align: center; color: var(--muted);
+             border: 2px dashed var(--line); border-radius: 14px; }
     [hidden] { display: none !important; }
+
+    @media (max-width: 640px) {
+      .result-top { grid-template-columns: 1fr; }
+      .steps { flex-direction: column; }
+      .drop { padding: 2rem 1rem; }
+    }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
   </style>
 </head>
 <body>
-  <h1>Smart Image Pipeline</h1>
-  <p class="muted">Upload a product photo. The pipeline auto-rotates it, removes EXIF/GPS data and returns
-    web-ready WebP + JPEG versions at 150, 800 and 1600 px.</p>
+<div class="wrap">
+  <div class="brand">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-8 8"/></svg>
+    Smart Image Pipeline
+  </div>
+  <h1>Get your product photos ready for your website</h1>
+  <p class="lede">Add a photo and we make it load faster, turn it the right way up, remove hidden
+    location details, and give you three ready-to-use sizes.</p>
 
   <label class="drop" id="drop">
     <input type="file" id="file" accept="{{ content_types | join(',') }}">
-    <strong>Choose a photo</strong> or drop it here<br>
-    <span class="muted">JPEG, PNG or WebP, up to {{ (max_bytes / 1048576) | round | int }} MB</span>
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16.5A4.5 4.5 0 0 1 7 8.6a5.5 5.5 0 0 1 10.6 1.5A3.7 3.7 0 0 1 17 17.5"/><path d="m12 12-3 3m3-3 3 3m-3-3v9"/></svg>
+    <span class="big">Drop your photo here</span>
+    <span class="muted">or</span><br>
+    <span class="btn pick">Choose a photo</span>
+    <span class="small">JPEG, PNG or WebP · up to {{ (max_bytes / 1048576) | round | int }} MB</span>
   </label>
 
-  <section id="status" hidden>
+  <section id="status" hidden aria-live="polite">
     <ol class="steps">
-      <li id="step-request">1. Request upload</li>
-      <li id="step-upload">2. Upload</li>
-      <li id="step-process">3. Process</li>
-      <li id="step-done">4. Done</li>
+      <li id="step-request">Getting ready</li>
+      <li id="step-upload">Sending your photo</li>
+      <li id="step-process">Improving it</li>
+      <li id="step-done">Ready</li>
     </ol>
     <progress id="bar" max="100" value="0"></progress>
     <p id="message" class="muted"></p>
+    <p id="detail" hidden></p>
   </section>
 
-  <section id="result" hidden>
-    <div class="stats">
-      <div class="stat"><span class="muted">Original</span><b id="stat-original">–</b></div>
-      <div class="stat"><span class="muted">All WebP outputs</span><b id="stat-webp">–</b></div>
-      <div class="stat"><span class="muted">Compression ratio</span><b id="stat-ratio">–</b></div>
-      <div class="stat"><span class="muted">Processing time</span><b id="stat-ms">–</b></div>
+  <section id="result" class="result" hidden>
+    <div class="result-top">
+      <div id="preview"></div>
+      <div>
+        <h2>Your photo is ready</h2>
+        <div class="sizes">
+          <span class="from" id="big-before">–</span>
+          <span class="to" id="big-after">–</span>
+        </div>
+        <div class="shrink"><span id="shrink-bar" style="width:100%"></span></div>
+        <p class="saved" id="saved"></p>
+      </div>
     </div>
-    <div class="preview" id="preview"></div>
-    <table>
-      <thead><tr><th>Variant</th><th class="num">Size</th><th class="num">Dimensions</th><th></th></tr></thead>
-      <tbody id="variants"></tbody>
-    </table>
+
+    <div class="downloads" id="downloads"></div>
+    <p class="note">WebP is the smallest and works in every modern browser. JPEG works everywhere, including older
+      programs and email.</p>
+
+    <details>
+      <summary>Technical details</summary>
+      <div class="stats">
+        <div class="stat"><span>Original</span><b id="stat-original">–</b></div>
+        <div class="stat"><span>All WebP outputs</span><b id="stat-webp">–</b></div>
+        <div class="stat"><span>Compression ratio</span><b id="stat-ratio">–</b></div>
+        <div class="stat"><span>Processing time</span><b id="stat-ms">–</b></div>
+      </div>
+      <table>
+        <thead><tr><th>File</th><th class="num">Size</th><th class="num">Dimensions</th><th></th></tr></thead>
+        <tbody id="variants"></tbody>
+      </table>
+    </details>
   </section>
 
-  <h2>Recent uploads</h2>
+  <h2>Your recent photos</h2>
   <div class="gallery" id="gallery"><p class="muted">Loading…</p></div>
+</div>
 
 <script>
 const MAX_BYTES = {{ max_bytes }};
@@ -94,6 +217,12 @@ const POLL_MS = 1500, POLL_LIMIT_MS = 90000;
 
 const $ = (id) => document.getElementById(id);
 const steps = ["request", "upload", "process", "done"];
+const STATUS_TEXT = { UPLOADED: "Waiting to start", PROCESSING: "Working on it", COMPLETED: "Ready", FAILED: "Couldn't process" };
+const SIZE_INFO = [
+  ["thumb", "Small", "150 px · for lists and thumbnails"],
+  ["medium", "Medium", "800 px · for product pages"],
+  ["large", "Large", "1600 px · for zooming in and full screen"],
+];
 
 function fmtBytes(n) {
   if (n == null) return "–";
@@ -105,20 +234,26 @@ function fmtBytes(n) {
 function setStep(name, state = "active") {
   const idx = steps.indexOf(name);
   steps.forEach((s, i) => {
-    const li = $("step-" + s);
-    li.className = i < idx ? "done" : i === idx ? state : "";
+    $("step-" + s).className = i < idx ? "done" : i === idx ? state : "";
   });
 }
 
-function say(text, isError = false) {
+function say(text, isError = false, detail = "") {
   $("message").textContent = text;
   $("message").className = isError ? "error" : "muted";
+  $("detail").textContent = detail;
+  $("detail").hidden = !detail;
 }
 
-function fail(step, text) {
+function busy(on) {
+  $("file").disabled = on;
+  $("drop").classList.toggle("busy", on);
+}
+
+function fail(step, text, detail = "") {
   setStep(step, "failed");
-  say(text, true);
-  $("file").disabled = false;
+  say(text, true, detail);
+  busy(false);
 }
 
 async function apiError(res) {
@@ -145,30 +280,67 @@ async function poll(imageId) {
     if (!res.ok) throw new Error(await apiError(res));
     const doc = await res.json();
     if (doc.status === "COMPLETED" || doc.status === "FAILED") return doc;
-    say(doc.status === "PROCESSING" ? "Resizing and compressing…" : "Waiting for the processor to pick it up…");
+    say(doc.status === "PROCESSING" ? "Making your photo smaller and sharper…" : "Almost there, waiting for a free worker…");
     $("bar").value = Math.min(95, $("bar").value + 3);
     await new Promise((r) => setTimeout(r, POLL_MS));
   }
-  throw new Error("Timed out waiting for processing. It may still finish; check Recent uploads.");
+  throw new Error("This is taking longer than usual. It may still finish, so check Your recent photos in a minute.");
 }
 
 function showResult(doc) {
-  const variants = Object.entries(doc.outputs);
+  const out = doc.outputs;
+  const variants = Object.entries(out);
   const webpTotal = variants.filter(([k]) => k.endsWith(".webp")).reduce((t, [, v]) => t + (v.bytes || 0), 0);
+
+  // Before / after: the original against the large web version (same basis as the compression ratio)
+  const after = out["large.webp"] ? out["large.webp"].bytes : null;
+  $("big-before").textContent = fmtBytes(doc.originalBytes);
+  $("big-after").textContent = fmtBytes(after);
+  if (after && doc.originalBytes) {
+    const pct = Math.max(0, Math.round((1 - after / doc.originalBytes) * 100));
+    $("shrink-bar").style.width = Math.max(1, 100 - pct) + "%";
+    $("saved").innerHTML = `<b>${pct}% smaller</b> with no visible loss in quality. Your page loads faster.`;
+  } else {
+    $("shrink-bar").style.width = "100%";
+    $("saved").textContent = "";
+  }
+
+  $("preview").innerHTML = "";
+  const shown = out["medium.webp"] || out["thumb.webp"];
+  if (shown) {
+    const img = document.createElement("img");
+    img.src = shown.url;
+    img.alt = "Preview of your processed photo";
+    $("preview").appendChild(img);
+  }
+
+  const box = $("downloads");
+  box.innerHTML = "";
+  for (const [key, title, use] of SIZE_INFO) {
+    const w = out[key + ".webp"], j = out[key + ".jpg"];
+    if (!w && !j) continue;
+    const dims = (w || j).width ? `${(w || j).width} × ${(w || j).height}` : "";
+    const row = document.createElement("div");
+    row.className = "dl";
+    row.innerHTML = `<div><strong></strong><span class="for"></span></div><div class="links"></div>`;
+    row.querySelector("strong").textContent = `${title} (${dims})`;
+    row.querySelector(".for").textContent = use;
+    for (const [file, label] of [[w, "WebP"], [j, "JPEG"]]) {
+      if (!file) continue;
+      const a = document.createElement("a");
+      a.className = "btn ghost";
+      a.target = "_blank"; a.rel = "noopener";
+      a.href = file.url;
+      a.textContent = `${label} · ${fmtBytes(file.bytes)}`;
+      row.querySelector(".links").appendChild(a);
+    }
+    box.appendChild(row);
+  }
+
   $("stat-original").textContent = fmtBytes(doc.originalBytes);
   $("stat-webp").textContent = webpTotal ? fmtBytes(webpTotal) : "–";
   $("stat-ratio").textContent = doc.compressionRatio != null ? doc.compressionRatio.toFixed(1) + "×" : "–";
   $("stat-ms").textContent = doc.processingMs != null ? Math.round(doc.processingMs) + " ms" : "–";
-
-  $("preview").innerHTML = "";
-  for (const name of ["thumb.webp", "medium.webp"]) {
-    if (!doc.outputs[name]) continue;
-    const img = document.createElement("img");
-    img.src = doc.outputs[name].url;
-    img.alt = name;
-    img.style.maxWidth = name.startsWith("thumb") ? "150px" : "480px";
-    $("preview").appendChild(img);
-  }
 
   const tbody = $("variants");
   tbody.innerHTML = "";
@@ -182,6 +354,7 @@ function showResult(doc) {
     tbody.appendChild(tr);
   }
   $("result").hidden = false;
+  $("result").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 async function handle(file) {
@@ -190,11 +363,15 @@ async function handle(file) {
   $("bar").value = 0;
   setStep("request");
 
-  if (!TYPES.includes(file.type)) return fail("request", `"${file.name}" is not a JPEG, PNG or WebP image.`);
-  if (file.size > MAX_BYTES) return fail("request", `"${file.name}" is ${fmtBytes(file.size)}. The limit is 10 MB.`);
+  if (!TYPES.includes(file.type)) {
+    return fail("request", "We can only use JPEG, PNG or WebP photos.", `"${file.name}" is a different type of file.`);
+  }
+  if (file.size > MAX_BYTES) {
+    return fail("request", "That photo is too big. The limit is 10 MB.", `"${file.name}" is ${fmtBytes(file.size)}.`);
+  }
 
-  $("file").disabled = true;
-  say("Requesting an upload URL…");
+  busy(true);
+  say("Getting ready…");
   let created;
   try {
     const res = await fetch("/images", {
@@ -202,15 +379,15 @@ async function handle(file) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ filename: file.name, contentType: file.type, size: file.size }),
     });
-    if (!res.ok) return fail("request", await apiError(res));
+    if (!res.ok) return fail("request", "We couldn't start the upload. Please try again.", await apiError(res));
     created = await res.json();
-  } catch (e) { return fail("request", e.message); }
+  } catch (e) { return fail("request", "We couldn't reach the server. Check your connection and try again.", e.message); }
 
   setStep("upload");
   $("bar").value = 10;
-  say(`Uploading ${fmtBytes(file.size)} straight to Cloud Storage…`);
+  say(`Sending your photo (${fmtBytes(file.size)})…`);
   try { await putFile(created.uploadUrl, created.uploadHeaders, file); }
-  catch (e) { return fail("upload", e.message); }
+  catch (e) { return fail("upload", "The photo didn't finish uploading. Please try again.", e.message); }
 
   setStep("process");
   $("bar").value = 70;
@@ -218,13 +395,16 @@ async function handle(file) {
   try { doc = await poll(created.imageId); }
   catch (e) { return fail("process", e.message); }
 
-  if (doc.status === "FAILED") return fail("process", `Processing failed: ${doc.error || "unknown error"}`);
+  if (doc.status === "FAILED") {
+    return fail("process", "We couldn't process this photo. Make sure it's a real JPEG, PNG or WebP image, then try again.",
+                doc.error || "");
+  }
   setStep("done", "done");
   $("step-done").className = "done";
   $("bar").value = 100;
-  say(`Done. Image ID ${doc.imageId}`);
+  say("Done. Your photo is ready below.");
   showResult(doc);
-  $("file").disabled = false;
+  busy(false);
   loadGallery();
 }
 
@@ -234,16 +414,26 @@ async function loadGallery() {
     const res = await fetch("/images?limit=12");
     if (!res.ok) throw new Error(await apiError(res));
     const { images } = await res.json();
-    box.innerHTML = images.length ? "" : '<p class="muted">No uploads yet.</p>';
+    box.innerHTML = "";
+    if (!images.length) {
+      box.innerHTML = '<div class="empty">No photos yet. Add your first one above.</div>';
+      return;
+    }
     for (const im of images) {
       const fig = document.createElement("figure");
       const thumb = im.outputs["thumb.webp"];
       fig.innerHTML = thumb ? `<img alt="" loading="lazy">` : `<div class="ph"></div>`;
       if (thumb) fig.querySelector("img").src = thumb.url;
-      else fig.querySelector(".ph").textContent = im.status || "?";
+      else {
+        const ph = fig.querySelector(".ph");
+        ph.textContent = STATUS_TEXT[im.status] || "Unknown";
+        if (im.status === "FAILED") ph.classList.add("bad");
+      }
       const cap = document.createElement("figcaption");
-      cap.textContent = (im.originalName || im.imageId) +
-        (im.compressionRatio ? ` · ${im.compressionRatio.toFixed(1)}×` : "");
+      cap.innerHTML = "<b></b><span></span>";
+      cap.querySelector("b").textContent = im.originalName || im.imageId;
+      cap.querySelector("span").textContent = im.compressionRatio
+        ? `${im.compressionRatio.toFixed(1)}× smaller` : (STATUS_TEXT[im.status] || "");
       fig.appendChild(cap);
       box.appendChild(fig);
     }
@@ -251,7 +441,7 @@ async function loadGallery() {
     box.innerHTML = "";
     const p = document.createElement("p");
     p.className = "muted";
-    p.textContent = "Could not load recent uploads: " + e.message;
+    p.textContent = "We couldn't load your recent photos. Refresh the page to try again.";
     box.appendChild(p);
   }
 }
