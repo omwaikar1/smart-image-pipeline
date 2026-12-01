@@ -26,11 +26,12 @@ User ──► Cloud Run (web app + REST API)
 ## Repo layout
 
 ```
-infra/                  gcloud setup scripts (Phase 0/1); Terraform later
-functions/processor/    Cloud Function (Phase 2)
-app/                    Cloud Run web app: FastAPI + Dockerfile (Phase 3)
+infra/                  gcloud scripts: project, storage + Pub/Sub, function deploy, web deploy, monitoring
+functions/processor/    Cloud Function (Python + Pillow): image variants, Firestore status, idempotency
+app/                    Cloud Run web app: FastAPI + Dockerfile
 tests/                  unit tests (pytest)
-data/                   local test photos for load tests (gitignored)
+docs/                   cost model, demo script, evidence of the reliability checks
+data/                   local test photos (gitignored)
 ```
 
 ## Phase 0/1 setup
@@ -79,17 +80,32 @@ cd app && uvicorn main:app --reload    # http://localhost:8000
 
 To use the real buckets locally: run `gcloud auth application-default login`, then start the app with `PROJECT_ID=<id> SIGNER_SERVICE_ACCOUNT=web-sa@<id>.iam.gserviceaccount.com`. User credentials cannot sign URLs, so the app signs as `web-sa`. This needs `roles/iam.serviceAccountTokenCreator` on `web-sa` for your user.
 
-## Results (fill in after the load test)
+## Reliability
 
-| Metric | 10 concurrent | 50 concurrent | 100 concurrent |
-|---|---|---|---|
-| Avg latency (upload → COMPLETED) | | | |
-| p95 latency | | | |
-| Avg size reduction | | | |
-| Failure rate | | | |
-| Max function instances | | | |
+| Case | Behavior | Evidence |
+|---|---|---|
+| Valid photo | `UPLOADED` → `PROCESSING` → `COMPLETED`; six variants (150/800/1600 px, WebP + JPEG), EXIF/GPS stripped, auto-rotated | `docs/evidence-doc.pdf` |
+| Corrupt file | Function sets `FAILED`, logs an `ERROR` and re-raises. Pub/Sub retries, and after 5 delivery attempts the message lands in `image-uploads-dlq` | `docs/evidence-doc.pdf` |
+| Duplicate message | The doc is already `COMPLETED`, so the function skips it. Output paths come from `imageId`, so a re-run overwrites safely | `docs/evidence-doc.pdf` |
+| Bad upload | Wrong type (not JPEG/PNG/WebP) or over 10 MB is rejected by the web app before anything is written. The function also limits formats, pixel count and bytes read | `tests/` |
 
-Cost per 1,000 images: see [docs/COST_MODEL.md](docs/COST_MODEL.md). Screenshots: TODO (web app, Firestore doc, dashboard).
+Monitoring: log-based metrics for processing latency and failures, an alert policy that emails the team, and a dashboard (`infra/04_monitoring.sh`).
+
+## Results
+
+Measured on a single deployed upload (see `docs/evidence-doc.pdf`):
+
+| Metric | Result |
+|---|---|
+| Processing time (`processingMs`) | 2,728 ms |
+| Compression ratio (largest WebP vs original) | 37.6× |
+| Reliability checks | 3 of 3 passed (success, dead-letter, duplicate) |
+| Unit tests | 74 pass (`pytest`) |
+| Estimated cost | about $0.18 per 1,000 images at list price, about $0 within the free tier ([docs/COST_MODEL.md](docs/COST_MODEL.md)) |
+
+A load test at 10, 50 and 100 concurrent uploads is planned as a follow-up and is not part of these results.
+
+Screenshots (web app, Firestore doc, dashboard, logs) are in `docs/evidence-doc.pdf`.
 
 ## Cost guardrails
 
